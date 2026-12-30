@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CipherVault — AES-GCM Web Tester</title>
+  <style>
+    :root {
+      --bg-main: #0f172a;
+      --card-bg: #1e293b;
+      --header-bg: #020617;
+      --text-primary: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --btn-dark: #334155;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0; background: var(--bg-main); color: var(--text-primary);
+      display: flex; justify-content: center; padding: 24px 16px;
+    }
+    .app {
+      width: 100%; max-width: 560px; background: var(--bg-main);
+      border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.45);
+    }
+    header {
+      background: var(--header-bg); padding: 18px; text-align: center;
+      color: var(--accent); font-weight: 700; letter-spacing: 1px; font-size: 1.05rem;
+    }
+    .container { padding: 20px 24px; }
+    label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px; }
+    textarea, input {
+      width: 100%; background: var(--card-bg); color: var(--text-primary);
+      border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
+      font-family: Consolas, monospace; font-size: 0.92rem; outline: none;
+    }
+    textarea:focus, input:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 82px; }
+    .key-row { display: flex; gap: 8px; }
+    .key-row input { flex: 1; }
+    button {
+      background: var(--btn-dark); color: var(--text-primary); border: none;
+      border-radius: 6px; padding: 9px 14px; font-weight: 600; cursor: pointer;
+      font-size: 0.85rem; transition: 0.15s;
+    }
+    button:hover { filter: brightness(1.15); }
+    .btn-primary {
+      background: var(--accent); color: #020617; width: 100%;
+      padding: 11px; font-size: 0.95rem; margin: 14px 0;
+    }
+    .btn-primary:hover { background: var(--accent-hover); filter: none; }
+    .hint { font-size: 0.8rem; margin: 6px 0 12px; color: #fb923c; }
+    .hint.valid { color: #34d399; }
+    #cipherBox { color: #38bdf8; }
+    #decryptedBox { color: #34d399; }
+    .footer {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 14px; min-height: 28px;
+    }
+    .status { font-size: 0.85rem; font-weight: 600; }
+    .row-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .copy-btn { padding: 4px 10px; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>CIPHERVAULT &nbsp;|&nbsp; AES-GCM LIVE TESTER</header>
+    <div class="container">
+      <label for="plainBox">Plaintext Message</label>
+      <textarea id="plainBox" placeholder="Enter message to encrypt..."></textarea>
+
+      <label for="keyInput" style="margin-top:14px;">Secret Key (16, 24, or 32 bytes)</label>
+      <div class="key-row">
+        <input type="password" id="keyInput" placeholder="Enter or generate key..." />
+        <button type="button" id="toggleBtn">Show</button>
+        <button type="button" id="genBtn">Generate</button>
+      </div>
+      <div id="keyHint" class="hint">0 bytes | 0 bits (16 more needed)</div>
+
+      <button type="button" class="btn-primary" id="encryptBtn">Encrypt Message</button>
+
+      <div class="row-header">
+        <label for="cipherBox" style="margin:0;">Ciphertext (Base64: Nonce + Tag + Data)</label>
+        <button type="button" class="copy-btn" id="copyBtn">Copy</button>
+      </div>
+      <textarea id="cipherBox" placeholder="Encrypted Base64 output or paste ciphertext to decrypt..."></textarea>
+
+      <button type="button" class="btn-primary" id="decryptBtn">Decrypt Ciphertext</button>
+
+      <label for="decryptedBox">Decrypted Message</label>
+      <textarea id="decryptedBox" readonly placeholder="Decrypted output will appear here..."></textarea>
+
+      <div class="footer">
+        <span id="statusText" class="status"></span>
+        <button type="button" id="clearBtn">Clear All</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    const validSizes = { 16: "AES-128", 24: "AES-192", 32: "AES-256" };
+
+    const plainBox = document.getElementById("plainBox");
+    const keyInput = document.getElementById("keyInput");
+    const keyHint = document.getElementById("keyHint");
+    const cipherBox = document.getElementById("cipherBox");
+    const decryptedBox = document.getElementById("decryptedBox");
+    const statusText = document.getElementById("statusText");
+
+    function setStatus(msg, isError = false) {
+      statusText.textContent = msg;
+      statusText.style.color = isError ? "#f87171" : "#34d399";
+    }
+
+    function updateKeyHint() {
+      const size = enc.encode(keyInput.value).length;
+      const bits = size * 8;
+      if (validSizes[size]) {
+        keyHint.textContent = `${size} bytes | ${bits} bits (${validSizes[size]} ready)`;
+        keyHint.className = "hint valid";
+      } else {
+        const needed = size < 16 ? 16 - size : size < 24 ? 24 - size : 32 - size;
+        const msg = needed > 0 ? `${needed} more needed` : "use 16, 24, or 32 bytes";
+        keyHint.textContent = `${size} bytes | ${bits} bits (${msg})`;
+        keyHint.className = "hint";
+      }
+    }
+
+    keyInput.addEventListener("input", updateKeyHint);
+
+    document.getElementById("toggleBtn").addEventListener("click", (e) => {
+      const hidden = keyInput.type === "password";
+      keyInput.type = hidden ? "text" : "password";
+      e.target.textContent = hidden ? "Hide" : "Show";
+    });
+
+    document.getElementById("genBtn").addEventListener("click", () => {
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      const urlSafe = btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      keyInput.value = urlSafe;
+      updateKeyHint();
+      setStatus("Generated 32-byte AES-256 key.");
+    });
+
+    document.getElementById("encryptBtn").addEventListener("click", async () => {
+      const msg = plainBox.value.trim();
+      const keyBytes = enc.encode(keyInput.value);
+      if (!msg) return setStatus("Please enter a plaintext message first.", true);
+      if (!validSizes[keyBytes.length]) return setStatus("Key must be 16, 24, or 32 bytes.", true);
+
+      try {
+        const nonce = crypto.getRandomValues(new Uint8Array(12));
+        const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+        const encryptedBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, cryptoKey, enc.encode(msg));
+        const encBytes = new Uint8Array(encryptedBuf);
+        // WebCrypto appends 16-byte tag at the end; Python expects nonce + tag + ciphertext
+        const ciphertext = encBytes.slice(0, encBytes.length - 16);
+        const tag = encBytes.slice(encBytes.length - 16);
+        const combined = new Uint8Array(12 + 16 + ciphertext.length);
+        combined.set(nonce, 0);
+        combined.set(tag, 12);
+        combined.set(ciphertext, 28);
+
+        cipherBox.value = btoa(String.fromCharCode(...combined));
+        decryptedBox.value = "";
+        setStatus("Message encrypted successfully.");
+      } catch {
+        setStatus("Encryption failed.", true);
+      }
+    });
+
+    document.getElementById("decryptBtn").addEventListener("click", async () => {
+      const b64 = cipherBox.value.trim();
+      const keyBytes = enc.encode(keyInput.value);
+      if (!b64) return setStatus("No ciphertext found to decrypt.", true);
+      if (!validSizes[keyBytes.length]) return setStatus("Enter the matching 16, 24, or 32-byte key.", true);
+
+      try {
+        const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+        if (raw.length < 28) throw new Error();
+        const nonce = raw.slice(0, 12);
+        const tag = raw.slice(12, 28);
+        const ciphertext = raw.slice(28);
+        // Reassemble ciphertext + tag for WebCrypto AES-GCM
+        const webCryptoPayload = new Uint8Array(ciphertext.length + 16);
+        webCryptoPayload.set(ciphertext, 0);
+        webCryptoPayload.set(tag, ciphertext.length);
+
+        const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+        const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, cryptoKey, webCryptoPayload);
+        decryptedBox.value = dec.decode(plainBuf);
+        setStatus("Message decrypted successfully.");
+      } catch {
+        decryptedBox.value = "";
+        setStatus("Decryption failed: wrong key or altered ciphertext.", true);
+      }
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", () => {
+      if (!cipherBox.value) return setStatus("Nothing to copy.", true);
+      navigator.clipboard.writeText(cipherBox.value);
+      setStatus("Ciphertext copied to clipboard.");
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      plainBox.value = "";
+      cipherBox.value = "";
+      decryptedBox.value = "";
+      setStatus("");
+    });
+  </script>
+</body>
+</html>
